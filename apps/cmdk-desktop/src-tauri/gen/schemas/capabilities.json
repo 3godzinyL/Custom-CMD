@@ -1,0 +1,1 @@
+{"main":{"identifier":"main","description":"Interfejs słucha zdarzeń silnika. Całą resztę robi jedna komenda `rpc`.","local":true,"windows":["main*"],"permissions":["core:event:allow-listen","core:event:allow-unlisten"]}}

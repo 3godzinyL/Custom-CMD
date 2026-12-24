@@ -1,0 +1,10 @@
+[package]
+name = "cmdk-devserver"
+description = "Podgląd konsolowego CMDK w przeglądarce: xterm.js w roli okna konsoli"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "process", "io-util", "sync"] }

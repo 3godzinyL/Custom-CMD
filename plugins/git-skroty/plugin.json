@@ -1,0 +1,13 @@
+{
+  "api": 1,
+  "id": "git-skroty",
+  "name": "Skróty Git",
+  "version": "1.0.0",
+  "description": "Status, ostatnie zmiany i różnice w bieżącym repozytorium.",
+  "permissions": ["terminal.run"],
+  "commands": [
+    { "name": "gs", "description": "Krótki status repozytorium", "run": "git status --short --branch" },
+    { "name": "gl", "description": "Ostatnie 20 zmian", "run": "git log --oneline --graph -20" },
+    { "name": "gd", "description": "Zmiany względem ostatniego commitu", "run": "git diff HEAD --stat" }
+  ]
+}

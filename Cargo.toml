@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "native/windows", "apps/cmdk-console", "apps/cmdk-devserver"]
+# Poprzedni interfejs okienkowy (Tauri). Zostaje do wglądu, ale nie jest budowany.
+exclude = ["apps/cmdk-desktop/src-tauri"]
+
+[workspace.package]
+version = "0.3.0"
+edition = "2021"
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+windows-sys = "0.61"
+cmdk-native = { path = "native/windows" }
+cmdk-database = { path = "crates/cmdk-database" }
+cmdk-security = { path = "crates/cmdk-security" }
+cmdk-terminal = { path = "crates/cmdk-terminal" }
+cmdk-history = { path = "crates/cmdk-history" }
+cmdk-projects = { path = "crates/cmdk-projects" }
+cmdk-discovery = { path = "crates/cmdk-discovery" }
+cmdk-agents = { path = "crates/cmdk-agents" }
+cmdk-launcher = { path = "crates/cmdk-launcher" }
+cmdk-command-palette = { path = "crates/cmdk-command-palette" }
+cmdk-plugin-api = { path = "crates/cmdk-plugin-api" }
+cmdk-diagnostics = { path = "crates/cmdk-diagnostics" }
+cmdk-core = { path = "crates/cmdk-core" }
+
+[profile.release]
+opt-level = 3
+strip = true
+codegen-units = 16
+

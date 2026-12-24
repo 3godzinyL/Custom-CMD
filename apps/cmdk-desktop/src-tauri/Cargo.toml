@@ -1,0 +1,25 @@
+[package]
+name = "cmdk-desktop"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "CMDK"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+cmdk-core.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+# Ta sama wersja, której używa wry: potrzebna do reakcji na awarię procesu WebView2.
+webview2-com = "0.39"
+windows-core = "0.62"
+windows-sys = { workspace = true, features = ["Win32_UI_WindowsAndMessaging"] }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
