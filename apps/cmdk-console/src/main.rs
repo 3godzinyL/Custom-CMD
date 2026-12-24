@@ -4,6 +4,7 @@ mod app;
 mod bar;
 mod draw;
 mod edit;
+mod folders;
 mod page;
 mod pages;
 mod palette;
@@ -14,6 +15,7 @@ mod shelf;
 mod term;
 mod theme;
 mod tty;
+mod xmas;
 
 use anyhow::{Context, Result};
 use app::{App, Msg};
@@ -112,7 +114,7 @@ fn run() -> Result<()> {
     // Raport zapisuje silnik; my najpierw oddajemy konsolę w stanie, w jakim ją zastaliśmy.
     let report = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |p| {
-        if std::thread::current().name() == Some("main") {
+        if std::thread::current().name() == Some("main") && !GUARDED.get() {
             tty::console::restore();
         }
         report(p);
@@ -131,6 +133,21 @@ fn run() -> Result<()> {
     result
 }
 
+thread_local! {
+    static GUARDED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Wykonuje kawałek pracy ekranu. Błąd w programie kończy tylko ten kawałek, a nie całą konsolę z sesjami.
+fn guard<R>(f: impl FnOnce() -> R) -> Option<R> {
+    GUARDED.set(true);
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    GUARDED.set(false);
+    r.ok()
+}
+
+/// Tyle błędów z rzędu oznacza, że powrót do karuzeli nie pomaga.
+const FAULTS: u32 = 6;
+
 /// Najdłuższy zapis klatki, jaki uznajemy za zwykłą powolność konsoli.
 const SLOW: Duration = Duration::from_millis(80);
 
@@ -140,6 +157,7 @@ fn main_loop(app: &mut App, rx: &mpsc::Receiver<Msg>) -> Result<()> {
     let mut last = Instant::now();
     // Wolna konsola dostaje mniej klatek: zapis czeka, aż konsola go przetworzy, więc jego czas to dobra miara.
     let mut cost = Duration::ZERO;
+    let (mut faults, mut fault) = (0, Instant::now());
     while !app.quit {
         let pace = app.pace().min(limit);
         let wait = if pace > 0 {
@@ -152,13 +170,14 @@ fn main_loop(app: &mut App, rx: &mpsc::Receiver<Msg>) -> Result<()> {
         let mut next = if wait.is_zero() { rx.try_recv().ok() } else { rx.recv_timeout(wait).ok() };
         // Serię zdarzeń przetwarzamy razem, ale nie dłużej niż jedną klatkę.
         let busy = Instant::now();
+        let mut fine = true;
         while let Some(m) = next {
-            app.handle(m);
+            fine &= guard(|| app.handle(m)).is_some();
             next = if busy.elapsed() < Duration::from_millis(25) { rx.try_recv().ok() } else { None };
         }
-        app.tick();
+        fine &= guard(|| app.tick()).is_some();
         let due = if pace > 0 { last.elapsed().as_secs_f32() >= 0.9 / pace as f32 } else { app.dirty };
-        if !due || last.elapsed() < cost {
+        if fine && (!due || last.elapsed() < cost) {
             continue;
         }
         if let Some((w, h)) = app.tty.resized(app.size) {
@@ -166,7 +185,7 @@ fn main_loop(app: &mut App, rx: &mpsc::Receiver<Msg>) -> Result<()> {
         }
         let now = Instant::now();
         // Po przerwie animacja rusza od miejsca, w którym stała.
-        app.step((now - last).as_secs_f32().min(0.1));
+        fine &= guard(|| app.step((now - last).as_secs_f32().min(0.1))).is_some();
         last = now;
         app.dirty = false;
         if (frame.w, frame.h) != app.size {
@@ -174,7 +193,16 @@ fn main_loop(app: &mut App, rx: &mpsc::Receiver<Msg>) -> Result<()> {
             painter.reset();
             app.tty.write("\x1b[0m\x1b[2J");
         }
-        app.draw(&mut frame);
+        fine &= guard(|| app.draw(&mut frame)).is_some();
+        if !fine {
+            if fault.elapsed() > Duration::from_secs(20) { faults = 0 }
+            (faults, fault) = (faults + 1, Instant::now());
+            if faults >= FAULTS { anyhow::bail!("Ekran nie daje się narysować. Raport jest w katalogu danych, w folderze logs.") }
+            app.recover();
+            painter.reset();
+            app.dirty = true;
+            continue;
+        }
         let out = painter.paint(&frame);
         if !out.is_empty() {
             let t = Instant::now();

@@ -4,10 +4,9 @@ use crate::page::{Row, Tone};
 use crate::pages::Kind;
 use crate::scene::{icons, smooth};
 use crate::screen::{fit, width, Frame, Rect, BOLD};
-use crate::theme::{Rgb, Section, BG, BRIGHT, DIM, FAINT, RAISED, TEXT};
+use crate::theme::{card, Rgb, Section, ground, BRIGHT, DIM, FAINT, raised, TEXT};
 
 pub const TILE: i32 = 16;
-const CARD: Rgb = Rgb(20, 20, 24);
 
 /// Ile kafelków mieści się obok siebie, z miejscem na strzałki po bokach.
 fn columns(w: i32) -> usize {
@@ -25,6 +24,14 @@ impl App {
     }
     fn shelf_row(&self, s: Section, i: usize) -> Option<&Row> {
         self.shelves.get(s.index())?.rows.get(i)
+    }
+
+    /// Pierwszy kafelek Projektów to „Dodaj katalog”, więc zaznaczenie zaczyna od drugiego, o ile jest.
+    pub fn install_shelves(&mut self, s: Vec<crate::pages::Shelf>) {
+        let i = Section::Projects.index();
+        let count = |s: &[crate::pages::Shelf]| s.get(i).map_or(0, |x| x.rows.len());
+        if count(&self.shelves) < 2 { self.picks[i] = (count(&s) > 1) as usize }
+        self.shelves = s;
     }
 
     pub fn shelf_focus(&mut self) -> bool {
@@ -80,7 +87,7 @@ impl App {
         let s = self.ring.selected();
         self.shelf_rows = area.h.max(1) as usize;
         if s == Section::Terminal || area.h < 2 { return }
-        let ink = |c: Rgb| BG.mix(c, show);
+        let ink = |c: Rgb| ground().mix(c, show);
         let Some(shelf) = self.shelves.get(s.index()) else { return };
         if shelf.rows.is_empty() {
             let t = fit(&shelf.empty, area.w - 6, false);
@@ -107,9 +114,9 @@ impl App {
             let line = Rect::new(x0, area.y + i as i32, w, 1);
             let hover = live && line.has(self.mouse.0, self.mouse.1);
             let on = self.focus && live && self.picks[s.index()] == i;
-            let bg = if on { hue } else if hover { FAINT.mix(BG, 0.4) } else if i % 2 == 0 { CARD } else { BG };
-            f.fill(line, BG.mix(bg, k));
-            let color = |t: Tone| BG.mix(if on { if t == Tone::Dim { hue.mix(BG, 0.72) } else { BG } } else { t.rgb(hue) }, k);
+            let bg = if on { hue } else if hover { FAINT.mix(ground(), 0.4) } else if i % 2 == 0 { card() } else { ground() };
+            f.fill(line, ground().mix(bg, k));
+            let color = |t: Tone| ground().mix(if on { if t == Tone::Dim { hue.mix(ground(), 0.72) } else { ground() } } else { t.rgb(hue) }, k);
             let (x, y, mut end) = (line.x + 2, line.y, line.x + w - 1);
             for m in r.meta.iter().rev() {
                 f.text(end - width(&m.text), y, end, &m.text, color(m.tone), 0);
@@ -147,9 +154,10 @@ impl App {
             if r.h < 1 { continue }
             let hover = live && Rect::new(r.x, area.y, r.w, area.h).has(self.mouse.0, self.mouse.1);
             let on = self.focus && live && i == pick;
-            let bg = BG.mix(if on { hue.mix(BG, 0.72) } else if hover { RAISED.mix(TEXT, 0.06) } else { CARD }, k);
+            let bg = ground().mix(if on { hue.mix(ground(), 0.72) } else if hover { raised().mix(TEXT, 0.06) } else { card() }, k);
             f.fill(r, bg);
             let row = self.shelf_row(s, i);
+            let cold = crate::theme::festive() && down == 0;
             let dim = row.is_some_and(|r| r.dim);
             let names = if area.h >= 7 {
                 let art = row.map_or_else(|| icons::get("more"), |r| r.icon);
@@ -165,12 +173,13 @@ impl App {
             if whole && names < area.y + area.h {
                 let t = fit(name, TILE - 2, false);
                 if on { f.fill(Rect::new(x, names, TILE, 1), ink(hue, k)) }
-                f.text(x + (TILE - width(&t)) / 2, names, x + TILE, &t, if on { BG } else { ink(if dim { DIM } else { BRIGHT }, k) }, BOLD);
+                f.text(x + (TILE - width(&t)) / 2, names, x + TILE, &t, if on { ground() } else { ink(if dim { DIM } else { BRIGHT }, k) }, BOLD);
             }
             if let (true, Some((note, tone))) = (whole && names + 1 < area.y + area.h, row.map(|r| &r.tag)) {
                 let t = fit(note, TILE - 2, false);
                 f.text(x + (TILE - width(&t)) / 2, names + 1, x + TILE, &t, bg.mix(tone.unwrap_or(Tone::Hue).rgb(hue), k), 0);
             }
+            if cold { crate::xmas::frost(f, Rect::new(r.x, r.y, r.w, 1), k) }
             hits.push((Rect::new(r.x, area.y, r.w, area.h), Hit::Tile(i)));
         }
         // Strzałki po bokach, gdy coś się nie mieści.
@@ -178,8 +187,8 @@ impl App {
             if !more { continue }
             let r = Rect::new(x, area.y, 3, area.h);
             let hover = live && r.has(self.mouse.0, self.mouse.1);
-            if hover { f.fill(r, ink(RAISED, show)) }
-            let bg = if hover { RAISED } else { BG };
+            if hover { f.fill(r, ink(raised(), show)) }
+            let bg = if hover { raised() } else { ground() };
             f.put(x + 1, area.y + area.h / 2, ch, ink(if hover { hue } else { TEXT }, show), ink(bg, show));
             hits.push((r, Hit::Slide(by)));
         }
@@ -197,5 +206,5 @@ impl App {
 }
 
 fn ink(c: Rgb, k: f32) -> Rgb {
-    BG.mix(c, k)
+    ground().mix(c, k)
 }

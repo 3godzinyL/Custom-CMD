@@ -1,6 +1,6 @@
 //! Pasek przewijania: strzałki, tor i suwak, który można chwycić myszą.
 use crate::screen::{Frame, Rect};
-use crate::theme::{Rgb, BG, FAINT, RAISED, TEXT};
+use crate::theme::{candy, festive, Rgb, ground, FAINT, raised, TEXT};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Part { Up, Down, Above, Below, Thumb }
@@ -66,21 +66,21 @@ impl Bar {
     pub fn draw(&self, f: &mut Frame, hue: Rgb, mouse: (i32, i32), held: bool, show: f32) {
         let over = mouse.0 >= self.area.x - 1 && self.area.has(self.area.x, mouse.1);
         let live = self.max() > 0.0;
-        let ink = |c| BG.mix(c, show);
+        let ink = |c| ground().mix(c, show);
         let (at, size) = self.thumb();
-        let track = RAISED.mix(BG, 0.25);
+        let track = raised().mix(ground(), 0.25);
         let thumb = if held { hue } else if over && self.part(mouse.1) == Part::Thumb { TEXT } else { FAINT.mix(TEXT, 0.35) };
         for y in self.area.y..self.area.y + self.area.h {
             let arrow = if y == self.area.y { Some(('▲', self.at > 0.0)) } else if y == self.area.y + self.area.h - 1 { Some(('▼', self.at < self.max())) } else { None };
             if let Some((ch, on)) = arrow {
                 let hot = over && mouse.1 == y && live;
-                f.put(self.area.x, y, ch, ink(if !live || !on { FAINT } else if hot { hue } else { TEXT }), ink(if hot { FAINT } else { RAISED }));
+                f.put(self.area.x, y, ch, ink(if !live || !on { FAINT } else if hot { hue } else { TEXT }), ink(if hot { FAINT } else { raised() }));
                 continue;
             }
             // Dwie połówki wiersza: suwak przesuwa się płynniej niż o całe znaki.
             let half = |n: f32| {
                 let mid = y as f32 + n;
-                if live && mid >= at && mid <= at + size { ink(thumb) } else { ink(track) }
+                if live && mid >= at && mid <= at + size { ink(if festive() && !held { candy((mid * 2.0) as i32, 0.0) } else { thumb }) } else { ink(track) }
             };
             f.put(self.area.x, y, '▀', half(0.25), half(0.75));
         }

@@ -47,6 +47,10 @@ pub enum Act {
     Inspect(String),
     Record(String),
     Shortcut(String, String),
+    /// Drzewo katalogów: rozwinięcie węzła, dodanie do Projektów i cofnięcie dodania.
+    Fold(String, String),
+    Add(Vec<String>),
+    Unadd(String),
     Note(String),
     Expand,
     /// Wymaga drugiego naciśnięcia.
@@ -55,7 +59,7 @@ pub enum Act {
 
 /// Obszary klikalne; o trafieniu decyduje ostatni narysowany.
 #[derive(Clone, PartialEq, Debug)]
-pub enum Hit { None, Home, Session(String), New, Spot(Section), Tab(Section), Chip(u8), Row(usize), Button(usize), Item(usize), Close, Term, Strip, Fold, Tile(usize), Slide(i32), Bar, CloseTab(String), Quit }
+pub enum Hit { None, Home, Session(String), New, Spot(Section), Tab(Section), Chip(u8), Row(usize), Side(usize), Button(usize), Item(usize), Close, Term, Strip, Fold, Tile(usize), Slide(i32), Bar, CloseTab(String), Quit }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Mode { Hub, Page, Term }
@@ -69,6 +73,7 @@ pub struct App {
     writer: Sender<(String, String)>,
     pub size: (i32, i32),
     pub settings: Settings,
+    pub folders: crate::folders::Folders,
     pub mode: Mode,
     pub ring: Ring,
     pub spots: Spots,
@@ -103,6 +108,10 @@ pub struct App {
     pub emblem: Option<&'static Art>,
     /// Czas od początku zamykania i ostatni zwykły obraz.
     pub closing: Option<(f32, Option<Frame>)>,
+    /// Zmiana wyglądu w toku: postęp i poprzedni obraz.
+    pub curtain: Option<(f32, Frame)>,
+    /// Ile sekund pada śnieg.
+    pub snowed: f32,
     /// Tytuł: poprzedni, bieżący i postęp zmiany.
     pub titles: (Option<(String, Section)>, (String, Section), f32),
     pub hits: Vec<(Rect, Hit)>,
@@ -135,12 +144,13 @@ impl App {
             }
         });
         let still = settings.reduce_motion || !intro;
+        crate::theme::set_festive(settings.festive);
         let start = Section::Terminal;
         let mut app = Self {
-            size: tty.size(), engine, tty, tx, writer, settings, mode: Mode::Hub, ring: Ring::new(start), spots: vec![], time: 0.0,
+            size: tty.size(), engine, tty, tx, writer, settings, folders: Default::default(), mode: Mode::Hub, ring: Ring::new(start), spots: vec![], time: 0.0,
             intro: if still { INTRO } else { 0.0 }, open: 0.0, rise: 0.0, strip: -1.0, pages: vec![], terms: vec![], active: None, palette: None, prompt: None,
             toast: None, shelves: vec![], focus: false, picks: [0; Section::COUNT], slides: [(0, 0.0); Section::COUNT], deal: 0.0, shelf_rows: 0, bar: None, hold: None,
-            wheel: Instant::now(), under: Hit::None, emblem: None, closing: None, leave_tab: None, shut: HashSet::new(), titles: (None, (start.name().into(), start), 0.0), hits: vec![], mouse: (-1, -1), grab: None,
+            wheel: Instant::now(), under: Hit::None, emblem: None, closing: None, curtain: None, snowed: 0.0, leave_tab: None, shut: HashSet::new(), titles: (None, (start.name().into(), start), 0.0), hits: vec![], mouse: (-1, -1), grab: None,
             focused: true, scanning: boot["scanning"] == true, recording: None, refresh_at: Some(Instant::now()), leave: None, quit: false, dirty: true,
         };
         let (cols, rows) = app.term_size();
@@ -192,6 +202,7 @@ impl App {
     }
 
     pub fn load(&mut self, keep: bool) {
+        if self.page().is_some_and(|p| p.kind == Kind::Folders) { return self.load_folders(keep) }
         let cwd = self.term().map(|t| t.cwd.clone()).filter(|c| !c.is_empty());
         let Some(p) = self.page() else { return };
         p.ticket += 1;
@@ -213,14 +224,15 @@ impl App {
     }
 
     /// Dane w silniku się zmieniły. Kilka zmian naraz daje jedno odświeżenie.
-    fn stale(&mut self) {
+    pub fn stale(&mut self) {
         self.refresh_at.get_or_insert(Instant::now() + Duration::from_millis(150));
     }
 
     pub fn tick(&mut self) {
+        self.tick_folders();
         if self.refresh_at.is_some_and(|t| t <= Instant::now()) {
             self.refresh_at = None;
-            self.job(|e| pages::shelves(e), |app, r| match r { Ok(s) => app.shelves = s, Err(e) => app.error(&e) });
+            self.job(|e| pages::shelves(e), |app, r| match r { Ok(s) => app.install_shelves(s), Err(e) => app.error(&e) });
             if self.mode == Mode::Page { self.load(true) }
         }
         if self.toast.as_ref().is_some_and(|t| t.2.elapsed() > Duration::from_secs(if t.1 { 7 } else { 4 })) {
@@ -365,6 +377,15 @@ impl App {
         if self.pages.is_empty() { self.mode = Mode::Hub } else { self.load(true) }
     }
 
+    /// Po błędzie w programie: zamykamy to, co było otwarte, i wracamy do karuzeli. Sesje działają dalej.
+    pub fn recover(&mut self) {
+        (self.palette, self.prompt, self.curtain, self.hold, self.recording) = (None, None, None, None, None);
+        self.bar = None;
+        self.hits.clear();
+        self.home();
+        self.toast = Some(("Ten ekran się wywrócił, więc wracasz do karuzeli. Sesje CMD działają. Raport: /doctor".into(), true, Instant::now()));
+    }
+
     pub fn home(&mut self) {
         self.pages.clear();
         self.focus = false;
@@ -395,6 +416,10 @@ impl App {
             "open-project" => self.open_page(Kind::Section(Section::Projects)),
             "search-history" => self.open_page(Kind::Section(Section::Commands)),
             "home" => self.home(),
+            #[cfg(debug_assertions)]
+            "fault" => panic!("błąd wywołany przez test"),
+            "add-project" => self.open_folders(),
+            "festive" => self.set("festive", (!self.settings.festive).into()),
             "aliases" | "plugins" | "settings" | "doctor" | "system" => self.open_page(Kind::panel(id)),
             "scan" => {
                 self.job(|e| e.call("tools.scan", json!({})), |app, r| match r {
@@ -480,6 +505,9 @@ impl App {
                 all[id] = key.into();
                 self.set("shortcuts", all);
             }
+            Act::Fold(id, path) => self.fold(id, path),
+            Act::Add(paths) => self.add_folders(paths),
+            Act::Unadd(path) => self.unadd_folder(path),
             Act::Note(s) => self.note(s),
             Act::Expand => if let Some(p) = self.page() { p.toggle() },
             Act::Sure(a) => {
@@ -681,6 +709,7 @@ impl App {
     }
 
     fn page_key(&mut self, k: Key) {
+        if self.page().is_some_and(|p| p.kind == Kind::Folders) && !k.ctrl && !k.alt && self.folder_key(&k) { return }
         let rows = self.size.1 - 16;
         let Some(p) = self.page() else { return };
         let count = p.current().map_or(0, |r| r.buttons.len());
@@ -728,6 +757,9 @@ impl App {
         let Some(p) = self.page() else { return };
         if !pages::chips(p.kind, &p.flags).iter().any(|c| c.0 == n) { return }
         match (p.kind, n) {
+            (Kind::Folders, 2) => return self.toggle_hidden(),
+            (Kind::Folders, _) => return self.refresh_folders(true),
+            (Kind::Section(Section::Projects), _) => return self.open_folders(),
             (Kind::Section(Section::Tools), 5) => return self.action("scan"),
             (Kind::Section(Section::Commands), 2) => p.flags[2] = (p.flags[2] + 1) % 3,
             _ => p.flags[n as usize] ^= 1,
@@ -850,6 +882,12 @@ impl App {
                 self.ring.touch();
             }
             Hit::Chip(n) => self.chip(n),
+            Hit::Row(_) | Hit::Side(_) if self.page().is_some_and(|p| p.kind == Kind::Folders) => self.folder_click(m.x, m.y, matches!(hit, Hit::Side(_))),
+            Hit::Side(i) => {
+                let Some(p) = self.page() else { return };
+                p.select(i);
+                if let Some(a) = p.current().and_then(|r| r.side.as_ref()).map(|b| b.act.clone()) { self.act(a) }
+            }
             Hit::Row(i) => if let Some(p) = self.page() {
                 // Wiersz z przyciskami tylko się rozwija; akcje i wiersze bez przycisków działają od razu.
                 p.select(i);
@@ -920,9 +958,14 @@ impl App {
         let near = |a: f32, b: f32| (a - b).abs() < 0.001;
         let changing = !near(self.open, self.open_goal()) || !near(self.rise, self.rise_goal()) || self.titles.2 < 1.0
             || self.pages.last().is_some_and(Page::moving) || self.palette.as_ref().is_some_and(|p| p.rise < 1.0) || !self.ring.settled();
-        if changing || self.hold.is_some() || self.closing.is_some() || !near(self.strip, self.strip_goal()) { return 30 }
+        if changing || self.curtain.is_some() || self.hold.is_some() || self.closing.is_some() || !near(self.strip, self.strip_goal()) { return 30 }
         if self.still() || !self.focused { return 0 }
-        match self.mode { Mode::Hub => 30, Mode::Page => 15, Mode::Term => if self.scanning { 6 } else { 0 } }
+        match self.mode {
+            Mode::Hub => 30,
+            Mode::Page => 15,
+            Mode::Term if self.settings.festive && !self.term().is_some_and(Term::alternate) => 8,
+            Mode::Term => if self.scanning { 6 } else { 0 },
+        }
     }
     fn strip_goal(&self) -> f32 {
         crate::draw::strip(self.size, self.mode, self.pages.is_empty(), self.ring.selected()) as f32
@@ -943,6 +986,11 @@ impl App {
         };
         self.time += dt;
         self.intro += dt;
+        self.snowed += dt;
+        if let Some((t, _)) = &mut self.curtain {
+            *t += dt / 1.1;
+            if *t >= 1.0 { self.curtain = None }
+        }
         if let Some((t, _)) = &mut self.closing {
             *t += dt;
             if *t >= vanish::TIME { self.quit = true }
@@ -990,11 +1038,15 @@ fn screen_word(line: &str) -> Option<fn(&mut App)> {
     let go: fn(&mut App) = match line.trim().to_lowercase().as_str() {
         "paleta" => |a| a.open_palette("/"),
         "karuzela" => App::home,
+        #[cfg(debug_assertions)]
+        "awaria-testowa" => |a| a.action("fault"),
+        "dodaj" | "katalogi" => App::open_folders,
         "polecenia" | "historia" => |a| a.open_page(Kind::Section(Section::Commands)),
         "projekty" => |a| a.open_page(Kind::Section(Section::Projects)),
         "agenci" => |a| a.open_page(Kind::Section(Section::Agents)),
         "środowiska" | "srodowiska" => |a| a.open_page(Kind::Section(Section::Tools)),
         "akcje" => |a| a.open_page(Kind::Section(Section::Actions)),
+        "święta" | "swieta" => |a| a.action("festive"),
         "ustawienia" => |a| a.open_page(Kind::Section(Section::Settings)),
         _ => return None,
     };

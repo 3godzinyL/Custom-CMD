@@ -1,6 +1,6 @@
 //! Ikony 12×12 pikseli: języki, narzędzia, agenci i akcje. Służą jako kafelki, a także jako woksele na scenie.
 use crate::screen::{Frame, Rect};
-use crate::theme::{Rgb, BG};
+use crate::theme::{festive, ground, Rgb};
 
 pub const SIZE: usize = 12;
 pub type Art = [&'static str; SIZE];
@@ -33,6 +33,12 @@ pub fn ink(c: u8) -> Option<Rgb> {
     })
 }
 
+/// Strój na święta: Klaudzik dostaje czapkę. Pytamy przy rysowaniu, bo listy powstają w innym wątku.
+pub fn dressed(a: &'static Art) -> &'static Art {
+    if !festive() || get("claude") != Some(a) { return a }
+    get("claude-xmas").unwrap_or(a)
+}
+
 pub fn get(id: &str) -> Option<&'static Art> {
     let id = match id {
         "rustc" | "rustup" => "rust",
@@ -47,7 +53,8 @@ pub fn get(id: &str) -> Option<&'static Art> {
 }
 
 /// Rysuje ikonę w pikselach z półbloków. `y` liczy się w połówkach wiersza, `alpha` wygasza ją w tło kafelka.
-pub fn paint(f: &mut Frame, clip: Rect, x: i32, y: i32, art: &Art, bg: Rgb, alpha: f32) {
+pub fn paint(f: &mut Frame, clip: Rect, x: i32, y: i32, art: &'static Art, bg: Rgb, alpha: f32) {
+    let art = dressed(art);
     let px = |cx: i32, cy: i32| -> Rgb {
         let (ix, iy) = (cx - x, cy - y);
         let c = if iy >= 0 { art.get(iy as usize).and_then(|r| r.as_bytes().get(ix as usize)).and_then(|c| ink(*c)) } else { None };
@@ -57,7 +64,7 @@ pub fn paint(f: &mut Frame, clip: Rect, x: i32, y: i32, art: &Art, bg: Rgb, alph
         for cx in x..x + SIZE as i32 {
             if !clip.has(cx, cy) { continue }
             let (a, b) = (px(cx, cy * 2), px(cx, cy * 2 + 1));
-            if a == b { f.put(cx, cy, ' ', BG, a) } else { f.put(cx, cy, '▀', a, b) }
+            if a == b { f.put(cx, cy, ' ', ground(), a) } else { f.put(cx, cy, '▀', a, b) }
         }
     }
 }
@@ -242,6 +249,23 @@ pub const ICONS: &[(&str, Art)] = &[
         ".sss.sss.sss", ".sss.sss.sss", "............", ".ddd.ddd.ddd", ".ddd.ddd.ddd", ".ddd.ddd.ddd",
     ]),
     // Projekty i akcje
+    ("tree", [
+        ".....yy.....", "....yyyy....", ".....gg.....", "....grgg....", "...gggggg...", "....gggy....",
+        "...gbgggg...", "..gggggggr..", "...ggyggg...", "..grgggggg..", ".gggggbgggg.", ".....nn.....",
+    ]),
+    // Klaudzik w czapce Mikołaja: zastępuje ikonę Claude w trybie świątecznym.
+    ("claude-xmas", [
+        "....rrrrr...", "...rrrrrrww.", "..rrrrrr.ww.", ".wwwwwwwwww.", ".wwwwwwwwww.", "..oooooooo..",
+        "..okooooko..", "oookooookooo", "oooooooooooo", "..oooooooo..", "..o.o..o.o..", "..o.o..o.o..",
+    ]),
+    ("add-project", [
+        "............", ".yyyy.......", "yyyyyy......", "YYYYYYYYYYY.", "YYwwwwwwwYY.", "yyyyyyyyyyyy",
+        "yyyyyygGyyyy", "yyyyyygGyyyy", "yyyygggGGGyy", "yyyyyygGyyyy", "YYYYYYgGYYYY", "............",
+    ]),
+    ("disk", [
+        "............", "..ssssssss..", ".ssssssssss.", ".ssddddddss.", ".sddwwwwdds.", ".sddwkkwdds.",
+        ".sddwwwwdds.", ".ssddddddss.", ".ssssssssss.", "dddddddddddd", "ddgdbddddkkd", "dddddddddddd",
+    ]),
     ("folder", [
         "............", ".bbbb.......", "bbbbbb......", "BBBBBBBBBBB.", "BBwwwwwwwBB.", "bbbbbbbbbbbb",
         "bbbbbbbbbbbb", "bbbbbbbbbbbb", "bbbbbbbbbbbb", "bbbbbbbbbbbb", "BBBBBBBBBBBB", "............",

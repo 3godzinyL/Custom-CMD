@@ -6,7 +6,7 @@ pub mod raster;
 pub mod vanish;
 
 use crate::screen::{Frame, Rect};
-use crate::theme::{Rgb, Section, BG};
+use crate::theme::{festive, ground, Rgb, Section, SNOW};
 use models::Voxel;
 use raster::{Camera, Pose, Raster};
 use std::f32::consts::{PI, TAU};
@@ -149,8 +149,12 @@ pub fn draw(f: &mut Frame, ring: &Ring, view: &View, stage: Rect, corner: Rect) 
     let cam = Camera { cx: mix(stage.x * 2 + stage.w, corner.x * 2 + corner.w) / 2.0, cy: floor, zoom, dist: 64.0, pitch: 0.17 };
     // Pierścień rozciągamy do szerokości okna, ale nie bardziej, niż mieszczą się boczne przedmioty.
     let radius = 42.0;
-    let stretch = ((stage.w as f32 * 0.375) / (radius * SIDE * zoom)).clamp(0.4, 1.9);
+    let stretch = ((stage.w as f32 * if festive() { 0.33 } else { 0.375 }) / (radius * SIDE * zoom)).clamp(0.4, 1.9);
 
+    let frost = if view.still { 2.0 } else { view.time };
+    if festive() {
+        crate::xmas::backdrop(&mut r, floor, height, frost, (1.0 - o) * if view.still { 1.0 } else { span(view.intro, 0.1, 1.1) });
+    }
     let near = Section::at(ring.pos.round() as i32);
     let off = (ring.pos - ring.pos.round()).abs();
     let hue = near.hue();
@@ -161,6 +165,23 @@ pub fn draw(f: &mut Frame, ring: &Ring, view: &View, stage: Rect, corner: Rect) 
         (a.cos(), *s, a)
     }).collect();
     items.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    // Dwie choinki po bokach sceny wyrastają, gdy przedmioty dolatują na miejsca.
+    let grown = if festive() { (1.0 - o) * if view.still { 1.0 } else { span(view.intro, 2.2, INTRO + 0.5) } } else { 0.0 };
+    if grown > 0.02 {
+        let voxels = models::tree(frost);
+        for (side, depth, size) in [(-1.0, 26.0, 0.80), (1.0, 38.0, 0.86)] {
+            let size = size * smooth(grown);
+            let x = side * stage.w as f32 * 0.445 / zoom * (cam.dist + depth) / cam.dist;
+            let mut pose = Pose::new([x, 11.0 * size, depth], size, if view.still { 0.3 } else { frost * 0.22 * side }, 0.0, 0.0);
+            pose.bright = 0.92;
+            for v in &voxels {
+                let p = pose.point(v.at);
+                r.cube(&cam, &pose, p, v.color, v.faces, false);
+                if v.at[1] < -3.0 { r.cube(&cam, &pose, p, v.color, v.faces, true) }
+            }
+        }
+    }
 
     let mut spots = vec![];
     let mut flying: Vec<(Pose, Voxel)> = vec![];
@@ -177,12 +198,12 @@ pub fn draw(f: &mut Frame, ring: &Ring, view: &View, stage: Rect, corner: Rect) 
         let (sway, bob, roll) = if view.still {
             (0.42, 0.0, 0.0)
         } else {
-            (0.42 + 0.34 * (view.time * 0.9 + phase).sin(), 0.45 * (view.time * 1.6 + phase).sin(), if s == Section::Settings && !shown { view.time * 0.7 } else { 0.0 })
+            (0.42 + 0.34 * (view.time * 0.9 + phase).sin(), 0.45 * (view.time * 1.6 + phase).sin(), if s == Section::Settings && !shown && !festive() { view.time * 0.7 } else { 0.0 })
         };
         // Kostka języków obraca się bez przerwy, żeby pokazać wszystkie ściany.
         let sway = if s == Section::Tools && !shown && !view.still { view.time * 0.8 } else { sway };
         let yaw = lerp(-a.sin() * 0.5, sway, if s == Section::Tools { 1.0 } else { front }) + if s == ring.selected() { ring.spin } else { 0.0 };
-        let scale = lerp(0.82, 1.0, front) * match s { Section::Tools if !shown => 0.84, Section::Settings if !shown => 0.9, _ if shown => 1.0, Section::Actions | Section::Commands => 0.94, _ => 1.0 };
+        let scale = lerp(0.82, 1.0, front) * match s { Section::Tools if !shown => 0.84, Section::Settings if !shown => 0.9, Section::Agents if !shown && festive() => 0.86, _ if shown => 1.0, Section::Actions | Section::Commands => 0.94, _ => 1.0 };
         let depth = radius * (1.0 - cos);
         let at = [aside(s.index() as f32 - ring.pos) * radius * stretch * (cam.dist + depth) / cam.dist, 9.2 * scale + bob * front + lerp(0.0, 0.4, front), depth];
         let mut pose = Pose::new(at, scale, yaw, 0.0, roll);
@@ -286,7 +307,7 @@ pub type Title<'a> = (&'a str, Rgb, i32);
 /// Wielki tytuł. `t` prowadzi zmianę: stare piksele opadają, nowe wpadają od góry, kolumna po kolumnie.
 pub fn title(f: &mut Frame, r: Rect, old: Option<Title>, new: Title, t: f32) {
     let h = TITLE_ROWS * 2;
-    let mut px = vec![BG; (r.w * h).max(0) as usize];
+    let mut px = vec![ground(); (r.w * h).max(0) as usize];
     let mut put = |x: i32, y: f32, c: Rgb| {
         let y = y.round() as i32;
         if x >= 0 && x < r.w && y >= 0 && y < h {
@@ -302,9 +323,9 @@ pub fn title(f: &mut Frame, r: Rect, old: Option<Title>, new: Title, t: f32) {
             let y = y as f32;
             if arriving {
                 let missing = 1.0 - k;
-                if k > 0.0 { put(x + left, y - missing * missing * 14.0, BG.mix(hue, 0.25 + 0.75 * k)) }
+                if k > 0.0 { put(x + left, y - missing * missing * 14.0, ground().mix(hue, 0.25 + 0.75 * k)) }
             } else if k < 1.0 {
-                put(x + left, y + k * k * 14.0, hue.mix(BG, k));
+                put(x + left, y + k * k * 14.0, hue.mix(ground(), k));
             }
         }
     };
@@ -312,10 +333,15 @@ pub fn title(f: &mut Frame, r: Rect, old: Option<Title>, new: Title, t: f32) {
         draw(old, false);
     }
     draw(new, true);
+    // Śnieg osiada na gotowych literach.
+    let snow = if festive() { span(t, 0.7, 1.0) } else { 0.0 };
+    for x in (0..r.w).filter(|_| snow > 0.0) {
+        if let Some(y) = (1..h).find(|y| px[(y * r.w + x) as usize] != ground()) { px[((y - 1) * r.w + x) as usize] = ground().mix(SNOW, snow) }
+    }
     for y in 0..TITLE_ROWS {
         for x in 0..r.w {
             let (a, b) = (px[(y * 2 * r.w + x) as usize], px[((y * 2 + 1) * r.w + x) as usize]);
-            if a == BG && b == BG { continue }
+            if a == ground() && b == ground() { continue }
             let (ch, fg, bg) = if a == b { (' ', a, a) } else { ('▀', a, b) };
             f.put(r.x + x, r.y + y, ch, fg, bg);
         }

@@ -1,5 +1,5 @@
 //! Bufor klatki i różnicowe wysyłanie na konsolę: rysujemy tylko komórki, które się zmieniły.
-use crate::theme::{Rgb, BG, TEXT};
+use crate::theme::{Rgb, ground, TEXT};
 use std::fmt::Write;
 use unicode_width::UnicodeWidthChar;
 
@@ -20,7 +20,7 @@ pub struct Cell {
 
 impl Default for Cell {
     fn default() -> Self {
-        Self { ch: ' ', mark: '\0', fg: TEXT, bg: BG, style: 0 }
+        Self { ch: ' ', mark: '\0', fg: TEXT, bg: ground(), style: 0 }
     }
 }
 
@@ -166,8 +166,8 @@ impl Frame {
         for y in r.y..r.y + r.h {
             for x in r.x..r.x + r.w {
                 if let Some(c) = self.at(x, y) {
-                    c.fg = c.fg.mix(BG, t);
-                    c.bg = c.bg.mix(BG, t);
+                    c.fg = c.fg.mix(ground(), t);
+                    c.bg = c.bg.mix(ground(), t);
                 }
             }
         }
@@ -266,7 +266,7 @@ mod tests {
         let mut p = Painter::new();
         let mut vt = vt100::Parser::new(6, 20, 0);
         let mut f = Frame::new(20, 6);
-        f.text(3, 1, 20, "Zażółć gęślą", BG, BOLD);
+        f.text(3, 1, 20, "Zażółć gęślą", ground(), BOLD);
         f.text(0, 5, 20, "aaaaaaaaaaaaaaaaaaaa", TEXT, 0);
         f.text(2, 3, 20, "日本 x", TEXT, 0);
         vt.process(p.paint(&f).as_bytes());

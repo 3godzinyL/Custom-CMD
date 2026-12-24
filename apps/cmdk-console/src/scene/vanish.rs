@@ -1,6 +1,6 @@
 //! Animacja zamknięcia: znaki z ekranu wirują i wpadają do środka, a po błysku zostaje czerń.
 use crate::screen::{Cell, Frame};
-use crate::theme::{Rgb, BG};
+use crate::theme::{festive, ground, Rgb, SNOW};
 
 pub const TIME: f32 = 1.35;
 /// Chwila, w której wszystko jest już w środku.
@@ -34,12 +34,12 @@ pub fn draw(f: &mut Frame, shot: &Frame, hue: Rgb, t: f32) {
             if c.ch == '\0' || unicode_width::UnicodeWidthChar::width(c.ch) == Some(2) { c = Cell { ch: '*', mark: '\0', ..c } }
             let heat = (k * 1.3 - r / far * 1.6).clamp(0.0, 0.85);
             c.fg = c.fg.mix(hue.mix(Rgb(255, 255, 255), 0.6), heat);
-            if c.bg != BG { c.bg = c.bg.mix(hue, heat) }
+            if c.bg != ground() { c.bg = c.bg.mix(hue, heat) }
             if let Some(to) = f.at(x, y) { *to = c }
         }
     }
     // Iskry wciągane razem z obrazem, zawsze po tych samych torach.
-    for i in 0..90u32 {
+    for i in 0..if festive() { 260u32 } else { 90 } {
         let rnd = |n: u32| ((i.wrapping_mul(2654435761) ^ n.wrapping_mul(40503)).wrapping_mul(2246822519) >> 12 & 0xfff) as f32 / 4095.0;
         let p = (t - 0.1 - rnd(1) * 0.55) / 0.42;
         if !(0.0..1.0).contains(&p) { continue }
@@ -47,7 +47,7 @@ pub fn draw(f: &mut Frame, shot: &Frame, hue: Rgb, t: f32) {
         let a = rnd(3) * std::f32::consts::TAU + p * 2.2;
         let (x, y) = ((cx + a.cos() * r) as i32, (cy + a.sin() * r / 2.0) as i32);
         let ch = if p < 0.4 { '·' } else if p < 0.75 { '+' } else { '*' };
-        if let Some(c) = f.at(x, y) { *c = Cell { ch, fg: hue.mix(Rgb(255, 255, 255), p), ..Cell::default() } }
+        if let Some(c) = f.at(x, y) { *c = Cell { ch, fg: if festive() { SNOW } else { hue.mix(Rgb(255, 255, 255), p) }, ..Cell::default() } }
     }
     // Rozbłysk rośnie, zapada się w poziomą kreskę i gaśnie jak stary monitor.
     let (rx, ry) = if t < CORE {
@@ -81,7 +81,7 @@ mod tests {
     #[test]
     fn screen_empties_at_the_end() {
         let mut shot = Frame::new(100, 30);
-        for y in 0..30 { shot.text(0, y, 100, &"x".repeat(100), BG.mix(Rgb(255, 255, 255), 1.0), 0); }
+        for y in 0..30 { shot.text(0, y, 100, &"x".repeat(100), ground().mix(Rgb(255, 255, 255), 1.0), 0); }
         let left = |t: f32| {
             let mut f = Frame::new(100, 30);
             draw(&mut f, &shot, Rgb(255, 0, 0), t);
@@ -92,6 +92,6 @@ mod tests {
         assert_eq!(left(CORE), 0);
         let mut f = Frame::new(100, 30);
         draw(&mut f, &shot, Rgb(255, 0, 0), TIME);
-        assert!(f.cells.iter().all(|c| c.ch == ' ' && c.bg == BG));
+        assert!(f.cells.iter().all(|c| c.ch == ' ' && c.bg == ground()));
     }
 }

@@ -7,10 +7,11 @@ use anyhow::Result;
 use cmdk_core::Engine;
 use serde_json::{json, Value};
 
-pub const ACTIONS: [(&str, &str, &str); 10] = [
+pub const ACTIONS: [(&str, &str, &str); 11] = [
     ("new-terminal", "Nowy terminal", "Otwiera się w bieżącym katalogu."),
     ("new-powershell", "Nowa sesja PowerShell", "PowerShell 7, a jeśli go nie ma, wersja systemowa."),
     ("open-project", "Otwórz projekt", "Lista ostatnich folderów."),
+    ("add-project", "Dodaj katalog", "Drzewo dysków i folderów. Wybrane trafiają do Projektów."),
     ("search-history", "Szukaj w historii", "Wszystkie polecenia z filtrami."),
     ("scan", "Skanuj środowiska", "Ponowne wykrycie narzędzi i agentów w tle."),
     ("aliases", "Aliasy", "Krótkie nazwy dla długich poleceń."),
@@ -79,6 +80,7 @@ pub fn settings(e: &Engine, q: &Query) -> Result<Data> {
         tip: format!("{name}. {note}"),
         short: match id {
             "reduceMotion" => "Mniej animacji",
+            "festive" => "Święta",
             "defaultShell" => "Powłoka",
             "utf8" => "UTF-8",
             "memoryLimitMb" => "Limit pamięci",
@@ -89,6 +91,7 @@ pub fn settings(e: &Engine, q: &Query) -> Result<Data> {
             _ => "",
         },
         icon: icons::get(match (id, &enter) {
+            ("festive", _) => "tree",
             (_, Act::Set(_, Value::Bool(next))) => if *next { "off" } else { "on" },
             ("defaultShell", _) => if value == "CMD" { "new-terminal" } else { "powershell" },
             ("clear", _) => "trash",
@@ -115,6 +118,7 @@ pub fn settings(e: &Engine, q: &Query) -> Result<Data> {
     wipe.peek = true;
     let mut d = Data {
         rows: vec![
+            switch("festive", "Wygląd", "Tryb świąteczny", "Śnieg, choinki, lampki i czapki w całej konsoli."),
             switch("reduceMotion", "Wygląd", "Ogranicz animacje", "Karuzela stoi, a ekrany zmieniają się od razu."),
             row("defaultShell", "Terminal", "Domyślna powłoka", "Dla nowych sesji.", if ps { "PowerShell" } else { "CMD" }.into(), Tone::Hue, shell),
             switch("utf8", "Terminal", "Strona kodowa UTF-8", "chcp 65001 w nowych sesjach. Może zmienić stare skrypty .bat."),

@@ -2,7 +2,7 @@
 use crate::app::{App, Hit};
 use crate::edit::Edit;
 use crate::screen::{fit, width, Frame, Rect, BOLD};
-use crate::theme::{Section, BG, BRIGHT, DIM, RAISED, TEXT};
+use crate::theme::{Section, ground, BRIGHT, DIM, raised, TEXT};
 use crate::tty::{Code, Key};
 use serde_json::{json, Value};
 
@@ -108,7 +108,7 @@ impl App {
         let h = rows as i32 + 4;
         let shown = ((h as f32) * k).ceil() as i32;
         let r = Rect::new((f.w - w) / 2, f.h - shown, w, h);
-        f.fill(r, RAISED);
+        f.fill(r, raised());
         self.hits.push((Rect::new(0, 0, f.w, f.h), Hit::Close));
         self.hits.push((r, Hit::None));
         let end = r.x + r.w - 2;
@@ -125,12 +125,12 @@ impl App {
             let hue = Section::from_id(it["section"].as_str().unwrap_or("")).hue();
             let line = Rect::new(r.x + 1, y, r.w - 2, 1);
             let on = n == p.sel;
-            if on { f.fill(line, hue) } else if line.has(mouse.0, mouse.1) { f.fill(line, RAISED.mix(TEXT, 0.1)) }
+            if on { f.fill(line, hue) } else if line.has(mouse.0, mouse.1) { f.fill(line, raised().mix(TEXT, 0.1)) }
             let (label, detail) = (it["label"].as_str().unwrap_or(""), it["detail"].as_str().unwrap_or(""));
-            f.put(r.x + 1, y, '▌', hue, if on { hue } else { RAISED });
+            f.put(r.x + 1, y, '▌', hue, if on { hue } else { raised() });
             let room = end - r.x - 3 - if detail.is_empty() { 0 } else { width(detail).min(40) + 2 };
-            let x = f.text(r.x + 3, y, end, &fit(label, room, true), if on { BG } else { BRIGHT }, BOLD);
-            f.text((x + 1).max(column), y, end, detail, if on { hue.mix(BG, 0.72) } else { DIM }, 0);
+            let x = f.text(r.x + 3, y, end, &fit(label, room, true), if on { ground() } else { BRIGHT }, BOLD);
+            f.text((x + 1).max(column), y, end, detail, if on { hue.mix(ground(), 0.72) } else { DIM }, 0);
             self.hits.push((line, Hit::Item(n)));
         }
         let y = r.y + rows as i32 + 2;

@@ -1,6 +1,6 @@
 //! Sesja prawdziwej powłoki na ekranie: emulacja, przewijanie, zaznaczanie i mysz dla programów.
 use crate::screen::{Cell, Frame, Rect, BOLD, ITALIC, UNDERLINE};
-use crate::theme::{Rgb, ANSI, BG, TEXT};
+use crate::theme::{Rgb, ANSI, ground, TEXT};
 use crate::tty::{Act, Button, Code, Key, Mouse};
 use std::time::{Duration, Instant};
 use vt100::{Color, MouseProtocolEncoding, MouseProtocolMode, Screen};
@@ -182,16 +182,16 @@ impl Term {
     }
 
     pub fn draw(&self, f: &mut Frame, area: Rect, focus: bool) {
-        f.fill(area, BG);
+        f.fill(area, ground());
         let s = self.vt.screen();
         let first = self.first(area.h);
         for y in 0..area.h {
             for x in 0..area.w {
                 let Some(c) = s.cell((first + y) as u16, x as u16) else { break };
-                let (mut fg, mut bg) = (color(c.fgcolor(), TEXT), color(c.bgcolor(), BG));
+                let (mut fg, mut bg) = (color(c.fgcolor(), TEXT), color(c.bgcolor(), ground()));
                 if c.inverse() { std::mem::swap(&mut fg, &mut bg) }
                 if c.dim() { fg = fg.mix(bg, 0.45) }
-                if self.selected(first + y, x) { (fg, bg) = (BG, Rgb(214, 214, 214)) }
+                if self.selected(first + y, x) { (fg, bg) = (ground(), Rgb(214, 214, 214)) }
                 let mut chars = c.contents().chars();
                 let ch = if c.is_wide_continuation() { '\0' } else { chars.next().filter(|c| !c.is_control()).unwrap_or(' ') };
                 let style = if c.bold() { BOLD } else { 0 } | if c.underline() { UNDERLINE } else { 0 } | if c.italic() { ITALIC } else { 0 };

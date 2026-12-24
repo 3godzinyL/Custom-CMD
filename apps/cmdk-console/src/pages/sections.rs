@@ -186,8 +186,8 @@ fn projects(e: &Engine, q: &Query) -> Result<Data> {
     }).collect();
     Ok(Data {
         rows,
-        summary: "Lista zapełnia się sama, gdy wchodzisz do katalogów.".into(),
-        empty: if q.text.is_empty() { "Jeszcze pusto. Wejdź w CMD do katalogu projektu, a pojawi się tutaj." } else { "Nie ma takiego folderu na liście." }.into(),
+        summary: "Lista zapełnia się sama, gdy wchodzisz do katalogów. F2 dodaje katalog z dysku.".into(),
+        empty: if q.text.is_empty() { "Jeszcze pusto. F2 otwiera drzewo dysków. Możesz też wejść w CMD do katalogu projektu, a pojawi się tutaj." } else { "Nie ma takiego folderu na liście." }.into(),
     })
 }
 

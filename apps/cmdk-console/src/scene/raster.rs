@@ -1,6 +1,6 @@
 //! Mały renderer programowy: ściany z buforem głębi, a potem zamiana próbek na znaki blokowe.
 use crate::screen::{Cell, Frame, Rect};
-use crate::theme::{Rgb, BG};
+use crate::theme::{Rgb, ground};
 
 type V3 = [f32; 3];
 
@@ -29,7 +29,7 @@ impl Camera {
     }
 }
 
-pub struct Raster { w: usize, h: usize, color: Vec<Rgb>, floor: Vec<Rgb>, depth: Vec<f32> }
+pub struct Raster { w: usize, h: usize, color: Vec<Rgb>, floor: Vec<Rgb>, depth: Vec<f32>, sparks: Vec<(f32, f32, char, Rgb)> }
 
 /// Osie przedmiotu już przemnożone przez skalę (połowa krawędzi woksela).
 pub struct Pose { pub at: V3, pub axes: [V3; 3], pub bright: f32, pub alpha: f32 }
@@ -58,7 +58,32 @@ fn dot(a: V3, b: V3) -> f32 {
 impl Raster {
     pub fn new(w: i32, h: i32) -> Self {
         let (w, h) = (w.max(1) as usize * SX, h.max(1) as usize * SY);
-        Self { w, h, color: vec![BG; w * h], floor: vec![BG; w * h], depth: vec![0.0; w * h] }
+        Self { w, h, color: vec![ground(); w * h], floor: vec![ground(); w * h], depth: vec![0.0; w * h], sparks: vec![] }
+    }
+
+    /// Rozmiar w próbkach.
+    pub fn size(&self) -> (usize, usize) {
+        (self.w, self.h)
+    }
+    /// Obraz za przedmiotami.
+    pub fn backdrop(&mut self, px: &[Rgb], show: f32) {
+        for (i, c) in px.iter().enumerate().take(self.color.len()) {
+            let c = if show >= 1.0 { *c } else { ground().mix(*c, show) };
+            (self.color[i], self.floor[i]) = (c, c);
+        }
+    }
+    /// Punkt tła w komórkach; przedmioty rysowane później go zasłonią.
+    pub fn dot(&mut self, x: f32, y: f32, c: Rgb, k: f32) {
+        if x < 0.0 || y < 0.0 { return }
+        let (x, y) = ((x * SX as f32) as usize, (y * SY as f32) as usize);
+        if x >= self.w || y >= self.h { return }
+        let i = y * self.w + x;
+        self.color[i] = self.color[i].mix(c, k);
+    }
+
+    /// Drobny znak w tle: gwiazda albo daleki płatek. Widać go tylko tam, gdzie nie stoi żaden przedmiot.
+    pub fn spark(&mut self, x: f32, y: f32, ch: char, c: Rgb) {
+        self.sparks.push((x, y, ch, c));
     }
 
     /// Miękka poświata na podłodze.
@@ -72,7 +97,7 @@ impl Raster {
                 if d > 0.0 {
                     // Stopnie zamiast płynnego przejścia: mniej różnych kolorów do przesłania.
                     let k = (d * d * strength * 48.0).round() / 48.0;
-                    let c = BG.mix(color, k);
+                    let c = self.floor[y * self.w + x].mix(color, k);
                     (self.color[y * self.w + x], self.floor[y * self.w + x]) = (c, c);
                 }
             }
@@ -108,7 +133,7 @@ impl Raster {
             let q = |su: f32, sv: f32| cam.project([c[0] + u[0] * su + v[0] * sv, c[1] + u[1] * su + v[1] * sv, c[2] + u[2] * su + v[2] * sv]);
             let quad = [q(-1.0, -1.0), q(1.0, -1.0), q(1.0, 1.0), q(-1.0, 1.0)];
             let lit = color.lit(shade);
-            self.quad(&quad, if pose.alpha < 1.0 { BG.mix(lit, pose.alpha) } else { lit }, mirror);
+            self.quad(&quad, if pose.alpha < 1.0 { ground().mix(lit, pose.alpha) } else { lit }, mirror);
         }
     }
 
@@ -141,8 +166,9 @@ impl Raster {
                     // Odbicie dodaje światło do podłogi, a nie zasłania jej.
                     self.color[i] = if mirror {
                         let g = self.floor[i];
-                        let add = |a: u8, b: u8| a.saturating_add(b.saturating_sub(12));
-                        Rgb(add(g.0, color.0), add(g.1, color.1), add(g.2, color.2))
+                        let add = |a: u8, b: u8, dark: u8| a.saturating_add(b.saturating_sub(dark));
+                        let dark = ground();
+                        Rgb(add(g.0, color.0, dark.0), add(g.1, color.1, dark.1), add(g.2, color.2, dark.2))
                     } else {
                         color
                     };
@@ -163,10 +189,21 @@ impl Raster {
                     if a == b { a } else { a.mix(b, 0.5) }
                 };
                 let px = [s(0, 0), s(1, 0), s(0, 1), s(1, 1)];
-                if px.iter().all(|p| *p == BG) { continue }
+                if px.iter().all(|p| *p == ground()) { continue }
                 if let Some(c) = f.at(r.x + x, r.y + y) {
                     *c = pick(px, quadrants);
                 }
+            }
+        }
+        for &(x, y, ch, color) in &self.sparks {
+            let (x, y) = (x.floor() as i32, y.floor() as i32);
+            if x < 0 || y < 0 || x >= r.w || y >= r.h { continue }
+            let (bx, by) = (x as usize * SX, y as usize * SY);
+            let free = (0..SY).all(|j| (0..SX).all(|i| self.depth.get((by + j) * self.w + bx + i) == Some(&0.0)));
+            if !free { continue }
+            if let Some(c) = f.at(r.x + x, r.y + y) {
+                let bg = if c.ch == ' ' { c.bg } else { c.fg.mix(c.bg, 0.5) };
+                *c = Cell { ch, mark: '\0', fg: color, bg, style: 0 };
             }
         }
     }

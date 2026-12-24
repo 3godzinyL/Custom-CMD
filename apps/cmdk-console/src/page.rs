@@ -5,7 +5,7 @@ use crate::edit::Edit;
 use crate::pages::{Data, Kind};
 use crate::scene::icons::Art;
 use crate::screen::{fit, width, wrap, Frame, Rect, BOLD};
-use crate::theme::{Rgb, BAD, BG, BRIGHT, DIM, FAINT, GOOD, RAISED, TEXT, WARN};
+use crate::theme::{Rgb, BAD, ground, BRIGHT, DIM, FAINT, GOOD, raised, TEXT, WARN};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -37,7 +37,12 @@ impl Span {
     pub fn tail(mut self) -> Self { self.tail = true; self }
 }
 
+#[derive(Clone)]
 pub struct Button { pub label: String, pub act: Act }
+
+/// Miejsce wiersza w drzewie katalogów.
+#[derive(Clone, Default)]
+pub struct Node { pub path: String, pub open: bool, pub parent: Option<String>, pub fold: bool }
 
 #[derive(Default)]
 pub struct Row {
@@ -59,6 +64,9 @@ pub struct Row {
     pub short: &'static str,
     /// Kafelek otwiera listę z rozwiniętym wpisem, zamiast działać od razu.
     pub peek: bool,
+    /// Przycisk przy prawej krawędzi, widoczny bez rozwijania.
+    pub side: Option<Button>,
+    pub node: Option<Node>,
 }
 
 pub struct Page {
@@ -245,30 +253,30 @@ impl Page {
             match line {
                 Line::Blank => {}
                 Line::Group(g) => {
-                    f.text(x0, sy, end, g, hue.mix(BG, 0.25), 0);
+                    f.text(x0, sy, end, g, hue.mix(ground(), 0.25), 0);
                 }
                 Line::Row(i) => self.row(f, *i, Rect::new(area.x + 1, sy, area.w - 4, 1), hue, mouse, hits),
                 Line::Sub(i) => {
                     let on = *i == self.sel;
                     if on { self.band(f, Rect::new(area.x + 1, sy, area.w - 4, 1), hue) }
                     let sub = self.data.rows[*i].sub.as_deref().unwrap_or("");
-                    f.text(x0 + 2, sy, end, &fit(sub, end - x0 - 2, false), if on { hue.mix(BG, 0.72) } else { DIM }, 0);
+                    f.text(x0 + 2, sy, end, &fit(sub, end - x0 - 2, false), if on { hue.mix(ground(), 0.72) } else { DIM }, 0);
                     hits.push((Rect::new(area.x, sy, area.w - 2, 1), Hit::Row(*i)));
                 }
                 Line::Info(k, v) => {
-                    f.put(x0, sy, '│', hue.mix(BG, 0.5), BG);
+                    f.put(x0, sy, '│', hue.mix(ground(), 0.5), ground());
                     f.text(x0 + 2, sy, end, k, DIM, 0);
                     f.text(x0 + 17, sy, end, v, TEXT, 0);
                 }
                 Line::Buttons(list) => {
-                    f.put(x0, sy, '│', hue.mix(BG, 0.5), BG);
+                    f.put(x0, sy, '│', hue.mix(ground(), 0.5), ground());
                     for &(b, x) in list {
                         let label = self.label(&self.data.rows[self.sel].buttons[b]);
                         let r = Rect::new(area.x + x, sy, width(&label) + 4, 1);
                         let on = b == self.button;
-                        let bg = if on { hue } else if r.has(mouse.0, mouse.1) { FAINT } else { RAISED };
+                        let bg = if on { hue } else if r.has(mouse.0, mouse.1) { FAINT } else { raised() };
                         f.fill(r, bg);
-                        f.text(r.x + 2, sy, end, &label, if on { BG } else { BRIGHT }, 0);
+                        f.text(r.x + 2, sy, end, &label, if on { ground() } else { BRIGHT }, 0);
                         hits.push((r, Hit::Button(b)));
                     }
                 }
@@ -281,7 +289,7 @@ impl Page {
     /// Pas zaznaczenia rozwija się od lewej.
     fn band(&self, f: &mut Frame, r: Rect, hue: Rgb) {
         let w = (r.w as f32 * crate::scene::smooth(self.wipe)).round() as i32;
-        f.fill(r, hue.mix(BG, 0.65));
+        f.fill(r, hue.mix(ground(), 0.65));
         f.fill(Rect { w, ..r }, hue);
     }
 
@@ -291,16 +299,34 @@ impl Page {
         if on {
             self.band(f, r, hue);
         } else if let Some(t) = self.trail.iter().find(|t| t.0 == row.id) {
-            f.fill(r, BG.mix(hue, t.1 * 0.4));
+            f.fill(r, ground().mix(hue, t.1 * 0.4));
         } else if r.has(mouse.0, mouse.1) {
-            f.fill(r, RAISED);
+            f.fill(r, raised());
         }
         let ink = |t: Tone| match t {
-            _ if on => if t == Tone::Dim { hue.mix(BG, 0.72) } else { BG },
+            _ if on => if t == Tone::Dim { hue.mix(ground(), 0.72) } else { ground() },
             _ if row.dim => FAINT.mix(TEXT, 0.35),
             t => t.rgb(hue),
         };
         let (x0, y, mut end) = (r.x + 2, r.y, r.x + r.w - 1);
+        let mut side = None;
+        if let Some(b) = &row.side {
+            let label = self.label(b);
+            let w = width(&label) + 2;
+            let s = Rect::new(end - w, y, w, 1);
+            let hot = s.has(mouse.0, mouse.1);
+            let quiet = label.starts_with('√');
+            let (fg, bg) = match () {
+                _ if on => (if quiet { ground() } else { BRIGHT }, if quiet { hue } else if hot { FAINT } else { hue.mix(ground(), 0.78) }),
+                _ if quiet => (GOOD, ground()),
+                _ if hot => (ground(), hue),
+                _ => (TEXT, raised()),
+            };
+            for x in s.x..s.x + s.w { f.put(x, y, ' ', fg, bg) }
+            f.text(s.x + 1, y, end, &label, fg, 0);
+            side = Some(s);
+            end -= w.max(12) + 2;
+        }
         for s in row.meta.iter().rev() {
             let w = width(&s.text).max(s.pad);
             // Na wąskim ekranie treść jest ważniejsza niż dodatki.
@@ -316,6 +342,7 @@ impl Page {
             x = to.max(x + s.pad) + 1;
         }
         hits.push((Rect::new(r.x - 1, y, r.w + 2, 1), Hit::Row(i)));
+        if let Some(s) = side { hits.push((s, Hit::Side(i))) }
     }
 }
 

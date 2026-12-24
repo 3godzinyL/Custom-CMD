@@ -1,11 +1,12 @@
 //! Układ ekranu: pasek, karuzela, lista i CMD.
-use crate::app::{App, Hit, Mode};
+use crate::app::{Act, App, Hit, Mode};
+use crate::pages::Kind;
 use crate::bar::Bar;
 use crate::pages;
 use crate::scene::{self, vanish, View, INTRO, TITLE_ROWS};
 use crate::screen::{fit, width, Frame, Rect, BOLD};
 use crate::term::State;
-use crate::theme::{Section, BAD, BG, BRIGHT, DIM, FAINT, RAISED, TEXT, WARN};
+use crate::theme::{Section, BAD, ground, BRIGHT, DIM, FAINT, raised, TEXT, WARN};
 
 struct Layout {
     tabs: i32,
@@ -53,7 +54,23 @@ impl App {
         if let Some((t, Some(shot))) = &self.closing {
             if (shot.w, shot.h) == (f.w, f.h) { return vanish::draw(f, shot, hue, *t) }
         }
+        // Przełącznik wyglądu: stary ekran rysujemy ostatni raz, a nowy zsuwa się po nim jak śnieg.
+        if self.settings.festive != crate::theme::festive() {
+            if !self.still() {
+                self.screen(f);
+                self.curtain = Some((0.0, f.clone()));
+            }
+            self.snowed = 0.0;
+            crate::theme::set_festive(self.settings.festive);
+        }
         self.screen(f);
+        if let Some(p) = self.pages.last().filter(|p| p.kind == Kind::Folders) {
+            let rows = self.hits.iter().filter_map(|(r, h)| match h { Hit::Row(i) | Hit::Side(i) => Some((*r, p.data.rows.get(*i)?.id.clone())), _ => None }).collect();
+            self.folders.drawn(rows);
+        }
+        if let Some((t, old)) = &self.curtain {
+            if (old.w, old.h) == (f.w, f.h) { crate::xmas::curtain(f, old, *t) }
+        }
         if let Some((_, shot)) = &mut self.closing { *shot = Some(f.clone()) }
     }
 
@@ -83,7 +100,9 @@ impl App {
             }
         }
         if top < f.h { self.terminal(f, top) }
+        if crate::theme::festive() { self.decorate(f, l.stage, top.min(f.h)) }
         if self.intro > INTRO - 0.8 { self.top_bar(f) }
+        if crate::theme::festive() { self.decorate_bar(f) }
         self.draw_palette(f);
         self.draw_prompt(f);
     }
@@ -95,11 +114,11 @@ impl App {
         let hue = self.titles.1 .1.hue();
         let head = Rect::new(0, top, f.w, 1);
         let hover = head.has(self.mouse.0, self.mouse.1);
-        let bg = hue.mix(BG, if hover { 0.62 } else { 0.8 });
-        f.fill(Rect::new(0, top, f.w, f.h - top), BG);
+        let bg = hue.mix(ground(), if hover { 0.62 } else { 0.8 });
+        f.fill(Rect::new(0, top, f.w, f.h - top), ground());
         f.fill(head, bg);
         f.fill(Rect::new(0, top, 5, 1), hue);
-        f.text(1, top, f.w, if self.term().is_some_and(|t| t.shell == "powershell") { "PS" } else { "CMD" }, BG, BOLD);
+        f.text(1, top, f.w, if self.term().is_some_and(|t| t.shell == "powershell") { "PS" } else { "CMD" }, ground(), BOLD);
         let (cwd, history, scrolled) = self.term().map_or_else(Default::default, |t| (t.cwd.clone(), t.history as i32, t.scrolled() as i32));
         let hint = match () {
             _ if on && scrolled > 0 => format!("{scrolled} wierszy wyżej   Esc wraca na koniec"),
@@ -107,7 +126,7 @@ impl App {
             _ => (if f.w >= 90 { "Tab albo kliknięcie: pisz tutaj ▼" } else { "Tab pisz ▼" }).into(),
         };
         let at = f.w - 2 - width(&hint);
-        f.text(at, top, f.w, &hint, if on && scrolled > 0 { WARN } else if hover { BRIGHT } else { TEXT.mix(BG, 0.15) }, 0);
+        f.text(at, top, f.w, &hint, if on && scrolled > 0 { WARN } else if hover { BRIGHT } else { TEXT.mix(ground(), 0.15) }, 0);
         f.text(6, top, at - 2, &fit(&cwd, at - 9, true), TEXT, 0);
 
         let area = Rect::new(0, top + 1, self.term_area().w, f.h - top - 1);
@@ -163,7 +182,7 @@ impl App {
             self.big_title(f, l, o);
         }
         if show <= 0.02 { return }
-        let ink = |c| BG.mix(c, show);
+        let ink = |c| ground().mix(c, show);
 
         // Nazwy sekcji; kreska pod wybraną pokazuje, ile zostało do samoczynnego przejścia.
         let count = Section::COUNT as i32;
@@ -178,13 +197,13 @@ impl App {
             let (from, len) = (r.x + 1, cell - 2);
             let filled = if !on { 0.0 } else if self.still() || self.focus || self.ring.clock < 0.0 { len as f32 } else { self.ring.clock * len as f32 };
             for x in 0..len {
-                let c = if (x as f32) < filled { s.hue() } else { FAINT.mix(BG, 0.45) };
-                f.put(from + x, r.y + 1, '▀', ink(c), BG);
+                let c = if (x as f32) < filled { if crate::theme::festive() { crate::theme::candy(x, self.frost_time()) } else { s.hue() } } else { FAINT.mix(ground(), 0.45) };
+                f.put(from + x, r.y + 1, '▀', ink(c), ground());
             }
             if self.mode == Mode::Hub { self.hits.push((r, Hit::Tab(s))) }
         }
         let text = fit(&self.caption(), f.w - 8, false);
-        f.text((f.w - width(&text)) / 2, l.caption, f.w - 2, &text, ink(TEXT.mix(BG, 1.0 - self.titles.2)), 0);
+        f.text((f.w - width(&text)) / 2, l.caption, f.w - 2, &text, ink(TEXT.mix(ground(), 1.0 - self.titles.2)), 0);
         self.draw_shelf(f, l.shelf, show);
     }
 
@@ -196,7 +215,7 @@ impl App {
         if !l.small && (self.open >= 1.0 || !l.big_title) { self.big_title(f, l, 1.0) }
         let w = f.w;
         let Some(p) = self.pages.last_mut() else { return };
-        let ink = |c| BG.mix(c, o);
+        let ink = |c| ground().mix(c, o);
         let (x, mut y) = if l.small { (3, 2) } else { (24, 6) };
         if l.small {
             f.text(x, y, w, &name.to_uppercase(), ink(hue), BOLD);
@@ -205,24 +224,26 @@ impl App {
             f.text(x, y, w - 2, &fit(&p.data.summary, w - x - 2, true), ink(DIM), 0);
         }
         y += 1;
-        // Pole wyszukiwania: wystarczy zacząć pisać.
-        f.put(x, y, '>', ink(hue), BG);
+        // Pole wyszukiwania: wystarczy zacząć pisać. Ścieżka dostaje cały wiersz, filtry wracają po jej skasowaniu.
+        let long = p.kind == Kind::Folders && width(&p.query.text) > 22;
+        let room = if long { w - x - 5 } else { 24 };
+        f.put(x, y, '>', ink(hue), ground());
         if p.query.text.is_empty() {
-            f.text(x + 4, y, w, "pisz, aby szukać", ink(DIM), 0);
+            f.text(x + 4, y, w, if p.kind == Kind::Folders { "nazwa albo ścieżka" } else { "pisz, aby szukać" }, ink(DIM), 0);
         } else {
-            f.text(x + 2, y, x + 26, &p.query.text, ink(BRIGHT), BOLD);
+            f.text(x + 2, y, x + room + 2, &fit(&p.query.text, room, true), ink(BRIGHT), BOLD);
         }
         if self.mode == Mode::Page && self.palette.is_none() && self.prompt.is_none() && self.open > 0.9 {
-            f.cursor = Some((x + 2 + width(p.query.before()).min(24), y));
+            f.cursor = Some((x + 2 + width(p.query.before()).min(room), y));
         }
         let mut cx = x + 28;
         for (n, label, on) in pages::chips(p.kind, &p.flags) {
             let s = format!(" F{n} {label} ");
             let r = Rect::new(cx, y, width(&s), 1);
-            if cx + r.w > w - 1 { break }
+            if cx + r.w > w - 1 || long { break }
             let hover = r.has(mouse.0, mouse.1);
-            f.fill(r, ink(if on { hue } else if hover { FAINT } else { RAISED }));
-            f.text(cx, y, w, &s, ink(if on { BG } else { TEXT }), 0);
+            f.fill(r, ink(if on { hue } else if hover { FAINT } else { raised() }));
+            f.text(cx, y, w, &s, ink(if on { ground() } else { TEXT }), 0);
             self.hits.push((r, Hit::Chip(n)));
             cx += r.w + 1;
         }
@@ -240,6 +261,9 @@ impl App {
         let more = p.open && p.current().is_some_and(|r| r.buttons.len() > 1);
         let details = p.current().is_some_and(|r| !r.info.is_empty() || !r.buttons.is_empty());
         let hints = [("↑↓", "wybór"), ("Enter", if p.open { "wybierz" } else { p.kind.enter() }), ("Spacja", if p.open { "zwiń" } else { "szczegóły" }), ("←→", if more { "przycisk" } else { "sekcja" }), ("/", "paleta"), ("Tab", "pisz w CMD"), ("Esc", "wróć")];
+        let tree = p.kind == Kind::Folders;
+        let folds = p.current().is_some_and(|r| matches!(r.enter, Some(Act::Fold(..))));
+        let hints = if tree { [("↑↓", "wybór"), ("Enter", if folds { "rozwiń" } else { "dodaj" }), ("→", "rozwiń"), ("←", "zwiń"), ("F5", "odśwież"), ("Tab", "pisz w CMD"), ("Esc", "wróć")] } else { hints };
         let mut hx = 3;
         for (k, v) in hints.into_iter().filter(|h| h.0 != "Spacja" || details) {
             if hx + width(k) + width(v) + 1 > w - 1 { break }
@@ -251,12 +275,12 @@ impl App {
     /// Górny wiersz: powrót do karuzeli, karty CMD, podpowiedzi albo komunikat i zamknięcie.
     fn top_bar(&mut self, f: &mut Frame) {
         let show = scene::span(self.intro, INTRO - 0.8, INTRO);
-        let ink = |c| BG.mix(c, show);
+        let ink = |c| ground().mix(c, show);
         let hue = self.titles.1 .1.hue();
         let mouse = self.mouse;
-        f.fill(Rect::new(0, 0, f.w, 1), ink(RAISED));
+        f.fill(Rect::new(0, 0, f.w, 1), ink(raised()));
         f.fill(Rect::new(0, 0, 6, 1), ink(hue));
-        f.text(1, 0, f.w, "CMDK", ink(BG), BOLD);
+        f.text(1, 0, f.w, "CMDK", ink(ground()), BOLD);
         self.hits.push((Rect::new(0, 0, 6, 1), Hit::Home));
         let mut x = 7;
         if f.w >= 100 { x = f.text(x + 1, 0, f.w, "karty:", ink(DIM), 0) + 1 }
@@ -266,7 +290,7 @@ impl App {
             let r = Rect::new(x, 0, width(&s) + 5 + if busy { 2 } else { 0 }, 1);
             if r.x + r.w + 34 > f.w && i > 0 { break }
             let on = Some(&t.id) == self.active.as_ref();
-            let bg = if on { hue.mix(BG, 0.55) } else if r.has(mouse.0, mouse.1) { FAINT } else { FAINT.mix(BG, 0.4) };
+            let bg = if on { hue.mix(ground(), 0.55) } else if r.has(mouse.0, mouse.1) { FAINT } else { FAINT.mix(ground(), 0.4) };
             f.fill(r, ink(bg));
             // Boczna krawędź i przerwa między kartami odróżniają je od zwykłego napisu.
             f.put(x, 0, '▌', ink(if on { hue } else { FAINT }), ink(bg));
@@ -282,15 +306,15 @@ impl App {
         let plus = if f.w >= 100 && self.terms.len() < 3 { " + nowa " } else { " + " };
         let r = Rect::new(x, 0, width(plus), 1);
         let hot = r.has(mouse.0, mouse.1);
-        f.fill(r, ink(if hot { FAINT } else { FAINT.mix(BG, 0.6) }));
+        f.fill(r, ink(if hot { FAINT } else { FAINT.mix(ground(), 0.6) }));
         f.text(x, 0, f.w, plus, ink(if hot { BRIGHT } else { TEXT }), 0);
         self.hits.push((r, Hit::New));
         x += r.w + 1;
 
         let quit = Rect::new(f.w - 3, 0, 3, 1);
         let hot = quit.has(mouse.0, mouse.1);
-        f.fill(quit, ink(if hot { BAD } else { FAINT.mix(BG, 0.4) }));
-        f.text(quit.x + 1, 0, f.w, "×", ink(if hot { BG } else { TEXT }), BOLD);
+        f.fill(quit, ink(if hot { BAD } else { FAINT.mix(ground(), 0.4) }));
+        f.text(quit.x + 1, 0, f.w, "×", ink(if hot { ground() } else { TEXT }), BOLD);
         self.hits.push((quit, Hit::Quit));
 
         if let Some((text, bad, _)) = &self.toast {
@@ -298,7 +322,7 @@ impl App {
             let r = Rect::new(f.w - 3 - width(&s), 0, width(&s), 1);
             let c = if *bad { BAD } else { hue };
             f.fill(r, c);
-            f.text(r.x, 0, f.w, &s, BG, 0);
+            f.text(r.x, 0, f.w, &s, ground(), 0);
             return;
         }
         let hints = match self.mode {
@@ -321,7 +345,7 @@ impl App {
         f.dim(Rect::new(0, 0, f.w, f.h), 0.55);
         let w = (f.w - 4).min(104);
         let r = Rect::new((f.w - w) / 2, f.h - 5, w, 5);
-        f.fill(r, RAISED);
+        f.fill(r, raised());
         self.hits.push((Rect::new(0, 0, f.w, f.h), Hit::Close));
         self.hits.push((r, Hit::None));
         let x = f.text(r.x + 3, r.y + 1, r.x + w - 2, &p.label, self.titles.1 .1.hue(), BOLD);
@@ -330,7 +354,7 @@ impl App {
         f.cursor = Some((r.x + 3 + width(p.edit.before()), r.y + 3));
         if let Some((text, true, _)) = &self.toast {
             f.fill(Rect::new(r.x, r.y - 1, w, 1), BAD);
-            f.text(r.x + 3, r.y - 1, r.x + w - 2, text, BG, 0);
+            f.text(r.x + 3, r.y - 1, r.x + w - 2, text, ground(), 0);
         }
     }
 }

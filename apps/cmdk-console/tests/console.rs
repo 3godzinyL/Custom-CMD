@@ -44,7 +44,15 @@ fn follow(mut from: impl Read + Send + 'static) -> (Screen, Arc<AtomicUsize>, Ar
 
 impl Console {
     fn pipes(data: &Path, cwd: &Path, args: &[&str]) -> Self {
-        let mut child = Command::new(EXE).arg("--vt=120x30").args(args).arg(cwd).env("CMDK_DATA_DIR", data)
+        Self::sized("120x30", data, cwd, args)
+    }
+
+    fn sized(size: &str, data: &Path, cwd: &Path, args: &[&str]) -> Self {
+        Self::with(size, data, cwd, args, &[])
+    }
+
+    fn with(size: &str, data: &Path, cwd: &Path, args: &[&str], env: &[(&str, String)]) -> Self {
+        let mut child = Command::new(EXE).envs(env.iter().map(|(k, v)| (k, v))).arg(format!("--vt={size}")).args(args).arg(cwd).env("CMDK_DATA_DIR", data)
             .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
         let tree = Job::new(JobOptions { kill_on_close: true, ..Default::default() }).unwrap();
         tree.assign(child.as_raw_handle()).unwrap();
@@ -269,6 +277,111 @@ fn polish_words_open_screens_instead_of_failing() {
     c.send("ustawienia\r");
     c.sees("Domyślna powłoka");
     assert!(!c.text().contains("recognize"), "{}", c.text());
+}
+
+#[test]
+fn folders_are_found_opened_and_added_from_the_tree() {
+    // Wyniki przeglądu dysków mogą przyjść w dowolnej chwili, także w środku klikania.
+    for delay in [0, 400, 800, 1200, 1800, 2600, 60_000] {
+        println!("przegląd dysków po {delay} ms");
+        folders_with_survey_after(delay);
+    }
+}
+
+fn folders_with_survey_after(delay: u32) {
+    let p = place();
+    std::fs::create_dir_all(p.work.join("sklep/.git")).unwrap();
+    std::fs::create_dir_all(p.work.join("skład/żaby")).unwrap();
+    let c = Console::with("120x30", &p.data, &p.work, &["--no-intro"], &[("CMDK_SLOW_SURVEY", delay.to_string())]);
+    c.sees("praca>");
+    std::thread::sleep(Duration::from_millis(400));
+    c.send("dodaj\r");
+    c.sees("Dyski");
+    c.wait("dysk C z wolnym miejscem", |t| t.lines().any(|l| l.contains("C:") && l.contains("wolne")));
+    // Bieżący katalog rozwija się strzałką, a jego podkatalogi pokazują się niżej.
+    c.sees("Bieżący katalog w CMD");
+    // Klik dokładnie w chwili przesunięcia listy słusznie przepada, wtedy człowiek klika jeszcze raz.
+    for _ in 0..2 {
+        let (x, y) = c.still("Bieżący katalog w CMD");
+        c.click(x, y);
+        std::thread::sleep(Duration::from_millis(1200));
+        if c.text().contains("─ ► sklep") { break }
+    }
+    c.sees("─ ► sklep");
+    c.sees("─ ► skład");
+    // Przycisk po prawej dodaje, a ponowne kliknięcie cofa.
+    let y = c.still("─ ► sklep").1;
+    let line = |c: &Console| c.text().lines().nth(y as usize).unwrap_or("").to_owned();
+    let x = line(&c).chars().collect::<String>().find("+ dodaj").map(|i| line(&c)[..i].chars().count() as i32).unwrap();
+    c.click(x + 1, y);
+    c.wait("√ przy sklepie", |t| t.lines().any(|l| l.contains("► sklep") && l.contains("√ dodano")));
+    c.click(x + 1, y);
+    c.wait("cofnięte", |t| t.lines().any(|l| l.contains("► sklep") && l.contains("+ dodaj")));
+    // Wpisana ścieżka prowadzi do katalogu bez szukania w drzewie.
+    c.send(&format!("{}\\skł", p.work.display()));
+    c.wait("tylko skład", |t| t.contains("► skład") && !t.contains("► sklep") && !t.contains("Dyski"));
+    c.send("\r");
+    c.sees("√ dodano");
+    c.send("\x1b[C");
+    c.sees("żaby");
+    // Katalog, który znika w trakcie, i ścieżka donikąd kończą się komunikatem.
+    c.send("\x1b");
+    c.sees("Dyski");
+    c.send("Q:\\nie\\ma\\");
+    c.sees("już nie istnieje");
+    c.send("\x1b");
+    c.sees("Dyski");
+    c.send("\x1b");
+    // Podczas powrotu „Projekty” widać jeszcze na znikającej liście, więc czekamy na zakładki karuzeli.
+    c.still("Środowiska");
+    let (x, y) = c.still("Projekty");
+    c.click(x, y);
+    c.sees("skład");
+    assert!(c.text().contains("Dodaj katalog"));
+}
+
+#[test]
+fn festive_look_works_in_every_size_and_survives_a_restart() {
+    let p = place();
+    let c = Console::pipes(&p.data, &p.work, &["--no-intro"]);
+    c.sees("praca>");
+    std::thread::sleep(Duration::from_millis(400));
+    c.send("święta\r");
+    let night = |c: &Console| {
+        let p = c.screen.lock().unwrap();
+        (0..30 * 120).filter(|i| p.screen().cell(i / 120, i % 120).is_some_and(|c| c.bgcolor() == vt100::Color::Rgb(9, 15, 34))).count() > 300
+    };
+    c.wait("granatowe tło", |_| night(&c));
+    c.send("echo jest\r");
+    c.wait("czytelny wynik", |t| t.lines().any(|l| l.starts_with("jest")));
+    drop(c);
+    for size in ["41x12", "60x20", "89x26", "120x30", "134x39", "220x60", "400x20", "50x90"] {
+        let mut c = Console::sized(size, &p.data, &p.work, &[]);
+        std::thread::sleep(Duration::from_millis(4500));
+        for keys in ["\x1b[C", "\x1b[C", "\r", "\x1b[24~", "\x1b[24~", "\x1b", "/", "\x1b", "\x1b[C", "\x1b[B"] { c.send(keys); std::thread::sleep(Duration::from_millis(120)) }
+        assert!(c.child.as_mut().unwrap().try_wait().unwrap().is_none(), "program zakończył się przy {size}");
+    }
+    assert!(!p.data.join("logs").read_dir().unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("crash-")), "powstał raport awarii");
+    let c = Console::pipes(&p.data, &p.work, &["--no-intro"]);
+    c.wait("tło po ponownym starcie", |_| night(&c));
+    std::thread::sleep(Duration::from_millis(400));
+    c.send("święta\r");
+    c.wait("zwykłe tło", |_| !night(&c));
+}
+
+/// Słowo `awaria-testowa` istnieje tylko w wersji do testów.
+#[test]
+fn broken_screen_returns_to_the_carousel_and_keeps_the_session() {
+    let p = place();
+    let c = Console::pipes(&p.data, &p.work, &["--no-intro"]);
+    c.sees("praca>");
+    c.send("cd środek\r");
+    c.sees("środek>");
+    std::thread::sleep(Duration::from_millis(400));
+    c.send("awaria-testowa\r");
+    c.sees("Ten ekran się wywrócił");
+    c.send("echo dalej działa\r");
+    c.wait("ta sama sesja", |t| t.lines().any(|l| l.starts_with("dalej działa")) && t.contains("środek>"));
 }
 
 #[test]
