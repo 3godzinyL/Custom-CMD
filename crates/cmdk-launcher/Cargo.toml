@@ -1,0 +1,11 @@
+[package]
+name = "cmdk-launcher"
+description = "Uruchamianie aplikacji GUI, Eksploratora i adresów URL"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }

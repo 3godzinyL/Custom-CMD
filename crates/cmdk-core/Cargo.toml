@@ -1,0 +1,52 @@
+[package]
+name = "cmdk-core"
+description = "Silnik: spina wszystkie moduły, jedno API dla interfejsu"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+cmdk-database.workspace = true
+cmdk-history.workspace = true
+cmdk-projects.workspace = true
+cmdk-discovery.workspace = true
+cmdk-agents.workspace = true
+cmdk-launcher.workspace = true
+cmdk-command-palette.workspace = true
+cmdk-plugin-api.workspace = true
+cmdk-diagnostics.workspace = true
+cmdk-security.workspace = true
+cmdk-terminal.workspace = true
+cmdk-native.workspace = true
+
+[dev-dependencies]
+cmdk-database.workspace = true
+cmdk-security.workspace = true
+tempfile = "3"
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[[test]]
+name = "unmarked"
+path = "../../tests/terminal/unmarked.rs"
+
+[[test]]
+name = "terminal"
+path = "../../tests/terminal/terminal.rs"
+
+[[test]]
+name = "tools"
+path = "../../tests/terminal/tools.rs"
+
+[[test]]
+name = "integration"
+path = "../../tests/integration/engine.rs"
+
+[[test]]
+name = "discovery"
+path = "../../tests/discovery/discovery.rs"
+
+[[test]]
+name = "performance"
+path = "../../tests/performance/performance.rs"

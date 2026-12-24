@@ -1,0 +1,11 @@
+[package]
+name = "cmdk-native"
+description = "Mały moduł C++20 za stabilnym interfejsem C ABI"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+path = "interop/lib.rs"
+
+[build-dependencies]
+cc = "1"

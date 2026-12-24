@@ -1,0 +1,14 @@
+[package]
+name = "cmdk-diagnostics"
+description = "Log, raporty awarii, doctor"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+cmdk-discovery.workspace = true
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation", "Win32_System_SystemInformation", "Wdk_System_SystemServices", "Win32_System_Threading", "Win32_UI_Shell",
+] }

@@ -1,0 +1,17 @@
+[package]
+name = "cmdk-security"
+description = "DPAPI, Job Objects, weryfikacja plików, wykrywanie sekretów"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+regex-lite = "0.1"
+cmdk-native.workspace = true
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Security_WinTrust",
+  "Win32_System_JobObjects", "Win32_System_IO", "Win32_System_Threading", "Win32_System_Memory", "Win32_System_ProcessStatus",
+] }
