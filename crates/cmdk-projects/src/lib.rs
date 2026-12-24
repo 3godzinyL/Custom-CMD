@@ -1,5 +1,7 @@
 //! Rejestr katalogów odwiedzanych w sesjach CMDK. Niczego nie skanuje: zapisuje tylko to,
 //! co przeszło przez terminal.
+pub mod browse;
+
 use anyhow::{bail, Result};
 use cmdk_database::{now_ms, Database};
 use rusqlite::params;
@@ -63,6 +65,17 @@ impl Projects {
             bail!("Katalog nie istnieje: {}", dir.display());
         }
         self.upsert(dir, dir.join(".git").exists(), dir).map(|_| ())
+    }
+
+    /// Dodaje wiele katalogów. Zwraca liczbę dodanych i te, których nie udało się dodać.
+    pub fn add_many(&self, dirs: &[PathBuf]) -> (usize, Vec<String>) {
+        let bad: Vec<String> = dirs.iter().filter(|d| self.add(d).is_err()).map(|d| d.to_string_lossy().into_owned()).collect();
+        (dirs.len() - bad.len(), bad)
+    }
+
+    /// Same ścieżki z listy, bez zaglądania na dysk.
+    pub fn paths(&self) -> Result<Vec<String>> {
+        self.db.with(|c| c.prepare_cached("SELECT path FROM projects")?.query_map([], |r| r.get(0))?.collect())
     }
 
     fn upsert(&self, root: &Path, git: bool, dir: &Path) -> Result<bool> {

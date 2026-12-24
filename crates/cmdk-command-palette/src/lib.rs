@@ -27,6 +27,7 @@ pub struct Palette {
 const BUILTIN: &[(&str, &str, &str, &str)] = &[
     ("cd", "Zmień katalog", "projects", "arg"),
     ("clear", "Wyczyść terminal", "actions", "clear"),
+    ("add", "Dodaj katalog do Projektów: drzewo dysków", "projects", "add-project"),
     ("recent", "Ostatnie projekty", "projects", "card:projects"),
     ("history", "Szukaj w historii poleceń", "commands", "search-history"),
     ("agents", "Agenci AI: lista i uruchamianie", "agents", "card:agents"),
@@ -41,6 +42,7 @@ const BUILTIN: &[(&str, &str, &str, &str)] = &[
     ("doctor", "Diagnostyka CMDK", "actions", "panel:doctor"),
     ("system", "Informacje o systemie", "actions", "panel:system"),
     ("settings", "Ustawienia", "settings", "panel:settings"),
+    ("swieta", "Tryb świąteczny: włącz albo wyłącz", "settings", "festive"),
     ("commands", "Polecenia: cała historia", "commands", "card:commands"),
     ("config", "Konfiguracja", "settings", "panel:settings"),
     ("exit", "Zamknij CMDK", "actions", "quit"),

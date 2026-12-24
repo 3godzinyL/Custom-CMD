@@ -5,6 +5,7 @@ use cmdk_agents::{Kind, AGENTS};
 use cmdk_command_palette::{self as palette, Dir, Request, Sources};
 use cmdk_database::params;
 use cmdk_discovery::{catalog::TOOLS, Status};
+use cmdk_projects::browse;
 use cmdk_terminal::Shell;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -33,6 +34,7 @@ struct P {
     name: String,
     digest: String,
     url: String,
+    paths: Vec<PathBuf>,
 }
 
 impl P {
@@ -128,6 +130,16 @@ impl Engine {
             // Projekty
             "projects.list" => Ok(json!(self.projects.list(&p.query, p.limit.unwrap_or(100))?)),
             "projects.add" => self.projects.add(&self.normalize(&p.path()?, p.session.as_deref())).and_then(|_| ok()),
+            "projects.paths" => Ok(json!(self.projects.paths()?)),
+            "projects.addMany" => {
+                let (added, failed) = self.projects.add_many(&p.paths);
+                Ok(json!({ "added": added, "failed": failed }))
+            }
+            // Przeglądanie dysków
+            "folders.roots" => Ok(json!({ "drives": browse::drives(), "places": browse::places() })),
+            "folders.space" => Ok(json!(browse::space(&p.path()?)?)),
+            "folders.list" => Ok(json!(browse::children(&p.path()?, p.on)?)),
+            "folders.survey" => Ok(json!(browse::survey(std::time::Duration::from_secs(5)))),
             "projects.pin" => self.projects.pin(&p.path()?.to_string_lossy(), p.on).and_then(|_| ok()),
             "projects.remove" => self.projects.remove(&p.path()?.to_string_lossy()).and_then(|_| ok()),
 

@@ -15,6 +15,8 @@ pub struct Settings {
     /// Limit pamięci procesów jednej sesji w MB; 0 = bez limitu.
     pub memory_limit_mb: u32,
     pub reduce_motion: bool,
+    /// Świąteczny wygląd całej konsoli.
+    pub festive: bool,
     /// Identyfikator akcji → skrót, np. `new-terminal` → `Ctrl+Shift+T`.
     pub shortcuts: BTreeMap<String, String>,
 }
@@ -26,6 +28,7 @@ impl Default for Settings {
             ("new-terminal", "Alt+T"),
             ("new-powershell", "Alt+P"),
             ("open-project", "Alt+O"),
+            ("add-project", "Alt+N"),
             ("search-history", "Ctrl+R"),
             ("scan", "Alt+S"),
             ("aliases", "Alt+A"),
@@ -43,6 +46,7 @@ impl Default for Settings {
             monitor: true,
             memory_limit_mb: 0,
             reduce_motion: false,
+            festive: false,
             shortcuts: shortcuts.map(|(a, b)| (a.to_owned(), b.to_owned())).into(),
         }
     }

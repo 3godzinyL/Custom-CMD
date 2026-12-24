@@ -7,7 +7,7 @@ Unicode true
 !include WinVer.nsh
 
 !ifndef VERSION
-  !define VERSION "0.3.0"
+  !define VERSION "1.0.0"
 !endif
 !define UNINST "Software\Microsoft\Windows\CurrentVersion\Uninstall\CMDK"
 
