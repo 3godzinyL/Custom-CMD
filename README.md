@@ -6,7 +6,7 @@ Wymaga 64-bitowego Windows 10 1809 lub nowszego. Nie potrzebuje WebView2, admini
 
 ## Instalacja
 
-`releases\CMDK_0.3.0_x64-setup.exe` instaluje program dla bieżącego użytkownika i dopisuje go do PATH.
+`releases\CMDK_1.0.0_x64-setup.exe` instaluje program dla bieżącego użytkownika i dopisuje go do PATH.
 W nowym oknie konsoli wpisz `cmdk`. `releases\cmdk.exe` działa też bez instalacji.
 Pliki nie są podpisane, więc SmartScreen może pokazać ostrzeżenie.
 
@@ -29,6 +29,17 @@ Pliki nie są podpisane, więc SmartScreen może pokazać ostrzeżenie.
 Mysz: klik w przedmiot, kafelek, wiersz, kartę lub pasek CMD, przeciąganie karuzeli i paska przewijania, kółko.
 Kółko w górę na początku wyjścia CMD wraca do karuzeli.
 W CMD działają też polskie słowa: `paleta`, `karuzela`, `polecenia`, `projekty`, `agenci`, `środowiska`, `akcje`, `ustawienia`.
+
+### Dodawanie katalogów
+
+Pierwszy kafelek w Projektach, `Alt+N` albo słowo `dodaj` w CMD. Ekran pokazuje projekty znalezione na dyskach, dyski z wolnym
+miejscem i folder użytkownika jako drzewo. `→` rozwija, `Enter` albo przycisk `+ dodaj` dodaje, ponowny klik cofa.
+Można też wpisać nazwę albo wkleić ścieżkę, także sieciową. `F2` pokazuje ukryte foldery, `F5` odświeża.
+Program tylko czyta katalogi. Dysk, który nie odpowiada, nie blokuje reszty.
+
+### Tryb świąteczny
+
+Ustawienia → Święta albo słowo `święta` w CMD. Wybór jest zapamiętywany.
 
 Opcje: `cmdk <katalog>`, `cmdk --no-intro`, `cmdk --version`. Animacje ogranicza `/settings`, liczbę klatek zmienna `CMDK_FPS` (5–60).
 
